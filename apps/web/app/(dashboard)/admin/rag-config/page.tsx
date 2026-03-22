@@ -34,28 +34,32 @@ const DEFAULT_CHUNKING = {
 export default async function RagConfigPage(): Promise<React.JSX.Element> {
   const supabase = await createClient();
 
+  const DEFAULT_RETRIEVAL = { match_threshold: 0.4, match_count: 10 };
+
   const { data: rows } = await supabase
     .from("settings")
     .select("key, value")
-    .in("key", ["embedding", "prompt_template", "chunking"]);
+    .in("key", ["embedding", "prompt_template", "chunking", "retrieval"]);
 
   const byKey = Object.fromEntries((rows ?? []).map((r) => [r.key, r.value]));
 
   const embedding = (byKey.embedding as typeof DEFAULT_EMBEDDING) ?? DEFAULT_EMBEDDING;
   const promptTemplate = (byKey.prompt_template as typeof DEFAULT_PROMPT) ?? DEFAULT_PROMPT;
   const chunking = (byKey.chunking as typeof DEFAULT_CHUNKING) ?? DEFAULT_CHUNKING;
+  const retrieval = (byKey.retrieval as typeof DEFAULT_RETRIEVAL) ?? DEFAULT_RETRIEVAL;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <Header
         title="RAG Configuration"
-        description="Embedding model, system prompt, and chunking strategy for the RAG pipeline"
+        description="Embedding model, system prompt, chunking strategy, and retrieval settings"
       />
       <div className="flex-1 overflow-auto p-6">
         <RagConfigForm
           embedding={embedding}
           promptTemplate={promptTemplate}
           chunking={chunking}
+          retrieval={retrieval}
         />
       </div>
     </div>

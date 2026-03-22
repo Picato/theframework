@@ -26,7 +26,7 @@ export function getLLM(): LanguageModel {
 
   switch (provider) {
     case "anthropic": {
-      const model = process.env.LLM_MODEL ?? "claude-sonnet-4-5";
+      const model = process.env.LLM_MODEL ?? "claude-sonnet-4-6";
       return anthropic(model);
     }
 
@@ -49,10 +49,13 @@ export function getLLM(): LanguageModel {
       }
       const openaiCompat = createOpenAI({
         baseURL,
-        apiKey: process.env.LLM_API_KEY ?? "not-needed", // some local servers don't require a key
+        apiKey: process.env.LLM_API_KEY ?? "not-needed",
       });
       const model = process.env.LLM_MODEL ?? "gpt-4o";
-      return openaiCompat(model);
+      // Use .chat() to force /v1/chat/completions — third-party providers
+      // (Kimi, Ollama, Groq, etc.) don't support the Responses API (/v1/responses)
+      // that openaiCompat(model) defaults to in AI SDK v6
+      return openaiCompat.chat(model);
     }
 
     default: {

@@ -73,6 +73,7 @@ export function DocumentUpload({ knowledgeId, onUploadComplete }: DocumentUpload
     setUploading(true);
 
     const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
     let successCount = 0;
 
     for (const { file, preview } of pendingFiles) {
@@ -93,6 +94,7 @@ export function DocumentUpload({ knowledgeId, onUploadComplete }: DocumentUpload
             content_type: file.type,
             file_path: filePath,
             status: "pending",
+            uploaded_by: user?.id,
           })
           .select("id")
           .single<{ id: string }>();

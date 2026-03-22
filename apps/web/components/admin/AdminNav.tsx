@@ -16,6 +16,7 @@ const ADMIN_LINKS: NavLink[] = [
   { label: "Groups", href: "/admin/groups" },
   { label: "Knowledges", href: "/admin/knowledges" },
   { label: "RAG Config", href: "/admin/rag-config" },
+  { label: "Retrieval Test", href: "/admin/retrieval-test" },
 ];
 
 export function AdminNav(): React.JSX.Element {

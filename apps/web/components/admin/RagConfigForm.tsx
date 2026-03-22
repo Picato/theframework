@@ -51,10 +51,16 @@ interface ChunkingConfig {
   default: ChunkConfig;
 }
 
+interface RetrievalConfig {
+  match_threshold: number;
+  match_count: number;
+}
+
 interface RagConfigFormProps {
   embedding: EmbeddingConfig;
   promptTemplate: PromptConfig;
   chunking: ChunkingConfig;
+  retrieval: RetrievalConfig;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -96,6 +102,7 @@ export function RagConfigForm({
   embedding: initialEmbedding,
   promptTemplate: initialPrompt,
   chunking: initialChunking,
+  retrieval: initialRetrieval,
 }: RagConfigFormProps): React.JSX.Element {
   const [isPending, startTransition] = useTransition();
 
@@ -109,6 +116,10 @@ export function RagConfigForm({
 
   // Section 3 — Chunking
   const [chunkConfig, setChunkConfig] = useState<ChunkingConfig>(initialChunking);
+
+  // Section 4 — Retrieval
+  const [matchThreshold, setMatchThreshold] = useState(String(initialRetrieval.match_threshold));
+  const [matchCount, setMatchCount] = useState(String(initialRetrieval.match_count));
 
   // ── Handlers ────────────────────────────────────────────────────────────────
 
@@ -145,6 +156,20 @@ export function RagConfigForm({
         toast.success("Chunking config saved.");
       } catch {
         toast.error("Failed to save chunking config.");
+      }
+    });
+  }
+
+  function saveRetrieval(): void {
+    startTransition(async () => {
+      try {
+        await saveSetting("retrieval", {
+          match_threshold: Number(matchThreshold),
+          match_count: Number(matchCount),
+        });
+        toast.success("Retrieval config saved.");
+      } catch {
+        toast.error("Failed to save retrieval config.");
       }
     });
   }
@@ -326,6 +351,60 @@ export function RagConfigForm({
 
           <div className="flex justify-end">
             <Button size="sm" onClick={saveChunking} disabled={isPending}>
+              Save
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Section 4 — Retrieval Settings */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Retrieval Settings</CardTitle>
+          <CardDescription>
+            Controls how many chunks are retrieved and the minimum similarity required.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="match-threshold">
+                Match Threshold
+                <span className="ml-1.5 font-normal text-muted-foreground text-xs">
+                  (0.0 – 1.0, higher = stricter)
+                </span>
+              </Label>
+              <Input
+                id="match-threshold"
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                value={matchThreshold}
+                onChange={(e) => setMatchThreshold(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="match-count">
+                Max Chunks
+                <span className="ml-1.5 font-normal text-muted-foreground text-xs">
+                  (chunks returned per query)
+                </span>
+              </Label>
+              <Input
+                id="match-count"
+                type="number"
+                min="1"
+                max="50"
+                step="1"
+                value={matchCount}
+                onChange={(e) => setMatchCount(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <Button size="sm" onClick={saveRetrieval} disabled={isPending}>
               Save
             </Button>
           </div>
