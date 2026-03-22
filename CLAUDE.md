@@ -224,7 +224,7 @@ NEXT_PUBLIC_APP_URL=               # https://your-app.vercel.app
 6. Basic Langfuse integration
 7. Cloud backend skeleton (Fastify + health check)
 
-### Phase 2: RAG Knowledge Base
+### Phase 2: RAG Knowledge Base ✅ DONE
 1. Knowledge CRUD pages
 2. Document upload → Supabase Storage
 3. Cloud backend: parse → chunk → embed → pgvector

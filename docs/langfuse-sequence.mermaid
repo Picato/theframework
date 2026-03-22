@@ -1,0 +1,150 @@
+sequenceDiagram
+    autonumber
+
+    %% ════════════════════════════════════════════════════════
+    %%  FLOW 1: RAG Chat  (apps/web/app/api/chat/route.ts)
+    %% ════════════════════════════════════════════════════════
+
+    box rgba(30,60,100,0.08) Next.js on Vercel
+        participant Client as Browser / Chat UI
+        participant ChatRoute as POST /api/chat<br/>(route.ts)
+        participant LangfuseClient1 as getLangfuse()<br/>(lib/langfuse/client.ts)
+    end
+
+    box rgba(60,30,100,0.08) External Services
+        participant Supabase as Supabase<br/>(DB + pgvector)
+        participant LLM as LLM<br/>(Claude / OpenAI)
+        participant GeminiEmbed as Gemini Embedding 2
+        participant LangfuseCloud as Langfuse Cloud<br/>(cloud.langfuse.com)
+    end
+
+    Note over Client,LangfuseCloud: ── FLOW 1: RAG Chat ──────────────────────────────────────────────────────────
+
+    Client->>ChatRoute: POST /api/chat { messages, knowledgeIds, chatSessionId }
+
+    ChatRoute->>Supabase: getUser() — verify session
+    Supabase-->>ChatRoute: user
+
+    ChatRoute->>Supabase: getSettings(embedding / prompt / retrieval)
+    Supabase-->>ChatRoute: settings
+
+    ChatRoute->>GeminiEmbed: embedText(userMessage)
+    GeminiEmbed-->>ChatRoute: queryVector[1536]
+
+    ChatRoute->>Supabase: rpc("match_chunks", { queryVector, knowledgeIds, threshold, count })
+    Note right of Supabase: RLS auto-filters<br/>by user permissions
+    Supabase-->>ChatRoute: retrievedChunks[]
+
+    ChatRoute->>Supabase: SELECT chat_sessions (load history)
+    Supabase-->>ChatRoute: history messages
+
+    ChatRoute->>LLM: streamText({ system, messages: [history + context + question] })
+    LLM-->>Client: streaming text deltas (SSE)
+    Note over LLM,Client: Response streamed to browser in real-time
+
+    LLM-->>ChatRoute: fullText (after stream ends)
+
+    ChatRoute->>Supabase: UPDATE chat_sessions (save messages + citations)
+
+    Note over ChatRoute,LangfuseCloud: ── Post-stream: Langfuse tracing (non-blocking) ──────────────
+
+    ChatRoute->>LangfuseClient1: getLangfuse() — singleton init with LANGFUSE_PUBLIC_KEY + SECRET_KEY
+    LangfuseClient1-->>ChatRoute: langfuse instance
+
+    ChatRoute->>LangfuseClient1: langfuse.trace({<br/>  name: "rag-chat",<br/>  userId, sessionId,<br/>  input: userMessage,<br/>  output: fullText,<br/>  metadata: { embedding_model, chunks_retrieved, latency_ms }<br/>})
+    LangfuseClient1-->>ChatRoute: trace object
+
+    ChatRoute->>LangfuseClient1: trace.generation({<br/>  name: "llm-response",<br/>  model: LLM_MODEL,<br/>  input: [system + history + contextBlock],<br/>  output: fullText,<br/>  metadata: { latency_ms, chunks_retrieved, retrieved_chunks[] }<br/>})
+
+    ChatRoute->>LangfuseClient1: langfuse.flushAsync() — fire & forget
+    LangfuseClient1->>LangfuseCloud: HTTP POST /api/public/ingestion (batch)
+    Note right of LangfuseCloud: Stores trace + generation<br/>for cost/quality monitoring
+
+    ChatRoute-->>Client: Response complete (x-chat-session-id header)
+
+    %% ════════════════════════════════════════════════════════
+    %%  FLOW 2: Document Processing  (services/processor)
+    %% ════════════════════════════════════════════════════════
+
+    box rgba(30,80,30,0.08) Cloud Backend — Fastify Processor
+        participant ProcessorRoute as POST /process<br/>(Fastify route)
+        participant DocProcessor as processDocument()<br/>(document-processor.ts)
+        participant LangfuseClient2 as getLangfuse()<br/>(lib/langfuse.ts)
+        participant Parser as parseDocument()
+        participant Chunker as chunkContent()
+        participant EmbedProvider as EmbeddingProvider<br/>(Gemini)
+    end
+
+    Note over Client,LangfuseCloud: ── FLOW 2: Document Processing ───────────────────────────────────────────────
+
+    ChatRoute->>ProcessorRoute: POST /process { documentId } + API-Key header
+    Note right of ProcessorRoute: verifyApiKey middleware
+
+    ProcessorRoute->>DocProcessor: processDocument(documentId)
+
+    DocProcessor->>LangfuseClient2: getLangfuse() — singleton (flushAt: 1)
+    LangfuseClient2-->>DocProcessor: langfuse instance
+
+    DocProcessor->>LangfuseClient2: langfuse.trace({<br/>  name: "document-processing",<br/>  metadata: { document_id }<br/>})
+    LangfuseClient2-->>DocProcessor: trace
+
+    DocProcessor->>Supabase: SELECT documents WHERE id = documentId
+    Supabase-->>DocProcessor: doc { filename, content_type, file_path }
+
+    DocProcessor->>Supabase: UPDATE documents SET status = "processing"
+
+    DocProcessor->>LangfuseClient2: trace.span({ name: "load-settings" })
+    DocProcessor->>Supabase: getSettings(embedding, chunking)
+    Supabase-->>DocProcessor: settings
+    DocProcessor->>LangfuseClient2: settingsSpan.end()
+
+    DocProcessor->>LangfuseClient2: trace.update({ metadata: { content_type, embedding_model, pipeline } })
+
+    DocProcessor->>LangfuseClient2: trace.span({ name: "download-file" })
+    DocProcessor->>Supabase: storage.download(file_path)
+    Supabase-->>DocProcessor: fileBuffer
+    DocProcessor->>LangfuseClient2: downloadSpan.end({ bytes })
+
+    alt Text pipeline (PDF / DOCX / TXT / HTML / MD)
+        DocProcessor->>LangfuseClient2: trace.span({ name: "parse" })
+        DocProcessor->>Parser: parseDocument(buffer, contentType)
+        Parser-->>DocProcessor: { segments[] }
+        DocProcessor->>LangfuseClient2: parseSpan.end({ segments })
+
+        DocProcessor->>LangfuseClient2: trace.span({ name: "chunk" })
+        DocProcessor->>Chunker: chunkContent(segments, chunkConfig)
+        Chunker-->>DocProcessor: chunks[]
+        DocProcessor->>LangfuseClient2: chunkSpan.end({ chunks })
+
+        DocProcessor->>LangfuseClient2: trace.span({ name: "embed" })
+        loop for each chunk
+            DocProcessor->>EmbedProvider: embedText(chunk.content)
+            EmbedProvider->>GeminiEmbed: POST embed API
+            GeminiEmbed-->>EmbedProvider: vector[1536]
+            EmbedProvider-->>DocProcessor: embedding
+        end
+        DocProcessor->>LangfuseClient2: embedSpan.end({ chunks_embedded })
+
+    else Image pipeline (image/*)
+        DocProcessor->>LangfuseClient2: trace.span({ name: "embed-image" })
+        DocProcessor->>EmbedProvider: embedImage(buffer, contentType)
+        EmbedProvider->>GeminiEmbed: POST embed API (multimodal)
+        GeminiEmbed-->>EmbedProvider: vector[1536]
+        EmbedProvider-->>DocProcessor: embedding
+        DocProcessor->>LangfuseClient2: embedSpan.end({ supported })
+    end
+
+    DocProcessor->>LangfuseClient2: trace.span({ name: "store-chunks" })
+    DocProcessor->>Supabase: INSERT document_chunks[] (batch 100)
+    Supabase-->>DocProcessor: ok
+    DocProcessor->>LangfuseClient2: storeSpan.end({ chunks_stored })
+
+    DocProcessor->>Supabase: UPDATE documents SET status = "ready", metadata
+    DocProcessor->>LangfuseClient2: trace.update({ chunks_count, processing_time_ms, status: "ready" })
+
+    DocProcessor->>LangfuseClient2: langfuse.flushAsync() — await (blocking flush)
+    LangfuseClient2->>LangfuseCloud: HTTP POST /api/public/ingestion (batch)<br/>trace + spans: load-settings, download-file,<br/>parse, chunk, embed, store-chunks
+    Note right of LangfuseCloud: Full pipeline visibility:<br/>each stage timing & output
+
+    DocProcessor-->>ProcessorRoute: void (success)
+    ProcessorRoute-->>ChatRoute: 200 OK

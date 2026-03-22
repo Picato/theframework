@@ -32,7 +32,7 @@ function getTextFromUIMessage(message: UIMessage): string {
 export function ChatLayout(): React.JSX.Element {
   const [selectedKnowledgeIds, setSelectedKnowledgeIds] = useState<string[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const [showCitations, setShowCitations] = useState(true);
+  const [showCitations, setShowCitations] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [highlightedCitationIndex, setHighlightedCitationIndex] = useState<number | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
@@ -186,6 +186,7 @@ export function ChatLayout(): React.JSX.Element {
   }
 
   function handleCitationHighlight(index: number): void {
+    setShowCitations(true);
     setHighlightedCitationIndex(index === highlightedCitationIndex ? null : index);
   }
 

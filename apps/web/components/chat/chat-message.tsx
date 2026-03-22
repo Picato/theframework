@@ -5,7 +5,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Citation } from "./citation-card";
 
@@ -22,6 +21,58 @@ interface ChatMessageProps {
   onCitationClick?: (index: number) => void;
 }
 
+// Split a plain text string on [N] markers and return mixed text + inline citation spans.
+// Must use <span> (not <div>) because this renders inside <p> elements.
+function renderInlineCitations(
+  text: string,
+  citations: Citation[],
+  onCitationClick: (index: number) => void
+): React.ReactNode {
+  const parts = text.split(/(\[\d+\])/g);
+  if (parts.length === 1) return text;
+
+  return parts.map((part, i) => {
+    const match = /^\[(\d+)\]$/.exec(part);
+    if (match) {
+      const idx = parseInt(match[1], 10);
+      if (citations.some((c) => c.index === idx)) {
+        return (
+          <span
+            key={i}
+            role="button"
+            tabIndex={0}
+            onClick={() => onCitationClick(idx)}
+            onKeyDown={(e) => e.key === "Enter" && onCitationClick(idx)}
+            className="cursor-pointer inline-flex items-center rounded-full border bg-secondary text-secondary-foreground h-4 min-w-4 px-1 text-[10px] font-mono align-middle mx-0.5 hover:bg-primary hover:text-primary-foreground transition-colors"
+          >
+            {idx}
+          </span>
+        );
+      }
+    }
+    return part || null;
+  });
+}
+
+// Walk ReactMarkdown children: replace plain string nodes with inline citations.
+function injectCitations(
+  children: React.ReactNode,
+  citations: Citation[],
+  onCitationClick: (index: number) => void
+): React.ReactNode {
+  if (typeof children === "string") {
+    return renderInlineCitations(children, citations, onCitationClick);
+  }
+  if (Array.isArray(children)) {
+    return children.map((child, i) =>
+      typeof child === "string"
+        ? <span key={i}>{renderInlineCitations(child, citations, onCitationClick)}</span>
+        : child
+    );
+  }
+  return children;
+}
+
 // Render text with inline [N] citation badges
 function ContentWithCitations({
   content,
@@ -32,48 +83,30 @@ function ContentWithCitations({
   citations: Citation[];
   onCitationClick?: (index: number) => void;
 }): React.JSX.Element {
-  if (!citations.length || !onCitationClick) {
-    return (
-      <div className="prose prose-sm dark:prose-invert max-w-none">
-        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
-          {content}
-        </ReactMarkdown>
-      </div>
-    );
-  }
+  // Build custom components only when citations are present
+  const hasCitations = citations.length > 0 && !!onCitationClick;
 
-  // Split on [N] markers
-  const parts = content.split(/(\[\d+\])/g);
+  const components = hasCitations
+    ? {
+        // Override block elements that can directly contain text
+        p: ({ children }: { children?: React.ReactNode }) => (
+          <p>{injectCitations(children, citations, onCitationClick!)}</p>
+        ),
+        li: ({ children }: { children?: React.ReactNode }) => (
+          <li>{injectCitations(children, citations, onCitationClick!)}</li>
+        ),
+      }
+    : {};
 
   return (
     <div className="prose prose-sm dark:prose-invert max-w-none">
-      {parts.map((part, i) => {
-        const match = /^\[(\d+)\]$/.exec(part);
-        if (match) {
-          const idx = parseInt(match[1], 10);
-          if (citations.some((c) => c.index === idx)) {
-            return (
-              <Badge
-                key={i}
-                variant="secondary"
-                className="cursor-pointer inline-flex h-4 min-w-4 px-1 text-[10px] font-mono align-middle mx-0.5 hover:bg-primary hover:text-primary-foreground transition-colors"
-                onClick={() => onCitationClick(idx)}
-              >
-                {idx}
-              </Badge>
-            );
-          }
-        }
-        return part ? (
-          <ReactMarkdown
-            key={i}
-            remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeHighlight]}
-          >
-            {part}
-          </ReactMarkdown>
-        ) : null;
-      })}
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeHighlight]}
+        components={components}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }
