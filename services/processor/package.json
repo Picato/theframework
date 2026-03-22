@@ -1,0 +1,38 @@
+{
+  "name": "@conek/processor",
+  "version": "0.1.0",
+  "description": "Conek AI Platform — Document processing and agent execution backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node --env-file=.env dist/index.js",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.39.0",
+    "@fastify/type-provider-typebox": "^5.0.0",
+    "@google/generative-ai": "^0.21.0",
+    "@sinclair/typebox": "^0.34.0",
+    "@supabase/supabase-js": "^2.47.0",
+    "cheerio": "^1.2.0",
+    "dotenv": "^17.3.1",
+    "fastify": "^5.2.1",
+    "fastify-plugin": "^5.0.0",
+    "gpt-tokenizer": "^3.4.0",
+    "langfuse": "^3.33.0",
+    "mammoth": "^1.12.0",
+    "marked": "^17.0.5",
+    "openai": "^6.32.0",
+    "pdf-parse": "^2.4.5",
+    "pino-pretty": "^13.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/pdf-parse": "^1.1.5",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
